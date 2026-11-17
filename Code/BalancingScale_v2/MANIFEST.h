@@ -5,7 +5,7 @@
 // ============================================================
 
 #define DEVICE_NAME           "BalancingScale"
-#define FIRMWARE_VERSION      "2.0.2"
+#define FIRMWARE_VERSION      "2.0.3"
 #define BOARD_TYPE            "ESP32 (classic ESP32-D0WD-V3, CP210x USB bridge)"
 #define ROOM                  "MermaidsTale"
 #define DESCRIPTION           "Real tipping balance (card A68): AS5600 angle sensor at the pivot sees the beam level; two load-cell bars under the post (one HX711) weigh both pans. Level and steady 2 s -> spice grams = total/2 -> matched to the nearest of 5 spice targets. Servo needle shows yay/nay/mid. SOLVED on /status when all 5 spices matched (M3 forwards MermaidsTale/ScaleSolved)."
