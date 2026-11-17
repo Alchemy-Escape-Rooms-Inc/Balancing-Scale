@@ -236,6 +236,10 @@ bool asRead() {
   if (Wire.requestFrom((uint8_t)AS5600_ADDR, (uint8_t)2) != 2) return false;
   int hi = Wire.read(), lo = Wire.read();
   angleRaw = ((hi & 0x0F) << 8) | lo;
+  // AGC (0x1A): how hard the chip is amplifying the field. Diagnostic only, never a fault.
+  Wire.beginTransmission(AS5600_ADDR); Wire.write(0x1A);
+  if (Wire.endTransmission(false) == 0 && Wire.requestFrom((uint8_t)AS5600_ADDR, (uint8_t)1) == 1)
+    magnetAgc = Wire.read();
   return true;
 }
 const char* magnetName() {
