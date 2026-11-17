@@ -46,7 +46,7 @@
 #include <Preferences.h>
 #include <esp_task_wdt.h>
 
-#define VERSION   "2.0.1"
+#define VERSION   "2.0.2"
 #define PROP_NAME "BalancingScale"
 
 #define MQTT_TOPIC          "MermaidsTale/BalancingScale"
