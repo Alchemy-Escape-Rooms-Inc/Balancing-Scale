@@ -339,9 +339,9 @@ void acceptSpice(int i) {
 void publishDiagnostics() {
   char d[384];
   snprintf(d, sizeof(d),
-    "%s v%s | State=%s | Tilt=%.1f | W=%.0f | Magnet=%s | HX711=%s | Cal=%s | Level=%s | Matched=%d/5 | IP:%s | OTA:%d | RSSI=%d | UP%lus",
+    "%s v%s | State=%s | Tilt=%.1f | W=%.0f | Magnet=%s(st=0x%02X agc=%u) | HX711=%s | Cal=%s | Level=%s | Matched=%d/5 | IP:%s | OTA:%d | RSSI=%d | UP%lus",
     PROP_NAME, VERSION, puzzleSolved ? "SOLVED" : "ONLINE",
-    tiltDeg, totalG, magnetName(), hxOk ? "OK" : "NOT_READY",
+    tiltDeg, totalG, magnetName(), magnetStatus, magnetAgc, hxOk ? "OK" : "NOT_READY",
     countsPerG != 0 ? "OK" : "NONE", levelRaw >= 0 ? "OK" : "NONE",
     matchedCount(), WiFi.localIP().toString().c_str(), OTA_PORT, WiFi.RSSI(), millis() / 1000UL);
   if (mqttClient.connected()) mqttClient.publish(MQTT_TOPIC_STATUS, d);
