@@ -244,7 +244,10 @@ const char* magnetName() {
   if (magnetStatus & 0x20) return "OK";
   return "NONE";
 }
-bool magnetGood() { return asOk && (magnetStatus & 0x20) && !(magnetStatus & 0x18); }
+// MD (0x20) = magnet detected: the angle is valid. ML (0x10, weak) is only a warning
+// (shown as Magnet=WEAK in STATUS); MH (0x08, too strong / saturated) is a fault.
+// v2.0.0 faulted on MD+ML, which the live scale reports at rest (11-16 21:03).
+bool magnetGood() { return asOk && (magnetStatus & 0x20) && !(magnetStatus & 0x08); }
 float wrapTilt(int raw, int zero) {
   int d = raw - zero;
   if (d > 2048) d -= 4096;
