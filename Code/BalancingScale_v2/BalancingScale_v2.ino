@@ -227,7 +227,7 @@ bool hxAverage(int n, long &out) {
     esp_task_wdt_reset();
     if (hxReady()) {
       long v = hxReadRaw();
-      if (v != 0x7FFFFF && v != -0x800000 && v != -1) buf[got++] = v;
+      if (v != 0x7FFFFF && v != -0x800000) buf[got++] = v;   // -1 / 0 can be genuine near-zero reads
     }
     else delay(2);
   }
