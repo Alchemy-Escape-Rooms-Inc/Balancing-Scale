@@ -123,6 +123,7 @@ bool  hxOk          = false;
 unsigned long hxLastOkMs = 0;
 int   angleRaw      = -1;
 uint8_t magnetStatus = 0;    // AS5600 STATUS reg
+uint8_t magnetAgc = 0;       // AS5600 AGC reg 0x1A: 0-128 at 3.3 V; near 128 = magnet too far, aim ~64
 bool  asOk          = false;
 unsigned long asLastOkMs = 0;
 float tiltDeg       = 0;
