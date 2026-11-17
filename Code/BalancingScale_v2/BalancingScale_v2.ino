@@ -626,6 +626,9 @@ void setup() {
   mServo.writeMicroseconds(SERVO_MID_US);
   loadPrefs();
   Serial.printf("\n%s v%s boot RESET:%s\n", PROP_NAME, VERSION, resetReasonName());
+  // v2.0.2: read the sensors once (up to 600 ms) so the first STATUS shows real HX711/Magnet state
+  { unsigned long t0 = millis();
+    do { sampleSensors(); if (hxOk && asOk) break; delay(20); } while (millis() - t0 < 600); }
   // 2. Wi-Fi  3. OTA  4. MQTT
   setupWiFi();
   setupOTA();
