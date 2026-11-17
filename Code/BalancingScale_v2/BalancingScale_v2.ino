@@ -288,6 +288,15 @@ bool doTare(const char* why) {
   if (countsPerG != 0 && fabs((float)(a - b) / countsPerG) > STEADY_SPREAD_G) {
     mqttLogf("tare skipped (%s): scale not empty/steady", why); return false;
   }
+  // automatic tares (boot, PUZZLE_RESET) must not zero out a pouch left in a pan:
+  // only a small drift from the stored zero is accepted; TARE command forces it
+  bool forced = strcmp(why, "TARE command") == 0;
+  if (!forced && countsPerG != 0 && tareCounts != 0 &&
+      fabs((float)((a + b) / 2 - tareCounts) / countsPerG) > 30.0f) {
+    mqttLogf("tare skipped (%s): %.0f g on the pans - empty them, or send TARE",
+             why, (float)((a + b) / 2 - tareCounts) / countsPerG);
+    return false;
+  }
   tareCounts = (a + b) / 2;
   saveTare();
   mqttLogf("tare done (%s): %ld counts", why, tareCounts);
