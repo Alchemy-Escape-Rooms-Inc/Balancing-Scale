@@ -211,11 +211,14 @@ long hxReadRaw() {
   if (v & 0x800000) v |= 0xFF000000;
   return v;
 }
-// average n fresh readings (blocking, max ~1.5 s); false on timeout
+// average n fresh readings (blocking); false on timeout.
+// Timeout scales with n: a stock HX711 board (RATE pin to GND) gives 10 readings/s,
+// so CAL's 20 readings need ~2 s. v2.0.0-2.0.2 used a flat 1.5 s and would refuse CAL.
 bool hxAverage(int n, long &out) {
   long long sum = 0; int got = 0;
   unsigned long t0 = millis();
-  while (got < n && millis() - t0 < 1500) {
+  unsigned long limitMs = 300UL + 150UL * (unsigned long)n;
+  while (got < n && millis() - t0 < limitMs) {
     esp_task_wdt_reset();
     if (hxReady()) { sum += hxReadRaw(); got++; }
     else delay(2);
