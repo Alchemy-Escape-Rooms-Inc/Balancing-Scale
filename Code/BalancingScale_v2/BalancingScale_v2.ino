@@ -589,10 +589,16 @@ void evaluate() {
 
 void publishWeights() {
   // keep v1's dashboard topics alive: grams per pan when level, else empty
-  if (millis() - lastWeightPubMs < 1000 || !mqttClient.connected()) return;
-  lastWeightPubMs = millis();
+  // v2.0.2: only when the value changes (checked at most once a second), plus a 30 s refresh
+  static char lastV[16] = "?";
+  static unsigned long lastCheckMs = 0;
+  if (millis() - lastCheckMs < 1000 || !mqttClient.connected()) return;
+  lastCheckMs = millis();
   char v[16];
   if (isLevelSteady() && calibrated()) snprintf(v, sizeof(v), "%.0f", totalG / 2); else v[0] = '\0';
+  if (strcmp(v, lastV) == 0 && millis() - lastWeightPubMs < 30000) return;
+  strncpy(lastV, v, sizeof(lastV));
+  lastWeightPubMs = millis();
   pubSub(MQTT_TOPIC_SYSTEM, "Spice/weight", v);
   pubSub(MQTT_TOPIC_SYSTEM, "Coins/weight", v);
 }
