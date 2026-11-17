@@ -214,17 +214,33 @@ long hxReadRaw() {
 // average n fresh readings (blocking); false on timeout.
 // Timeout scales with n: a stock HX711 board (RATE pin to GND) gives 10 readings/s,
 // so CAL's 20 readings need ~2 s. v2.0.0-2.0.2 used a flat 1.5 s and would refuse CAL.
+// Spike guard: readings pinned at the 24-bit rails (a clock glitch or a dropped bit)
+// are discarded, then the highest and lowest 20% are trimmed before averaging, so one
+// corrupted read cannot shift a tare or a calibration.
 bool hxAverage(int n, long &out) {
-  long long sum = 0; int got = 0;
+  const int MAXN = 32;
+  if (n > MAXN) n = MAXN;
+  long buf[MAXN]; int got = 0;
   unsigned long t0 = millis();
   unsigned long limitMs = 300UL + 150UL * (unsigned long)n;
   while (got < n && millis() - t0 < limitMs) {
     esp_task_wdt_reset();
-    if (hxReady()) { sum += hxReadRaw(); got++; }
+    if (hxReady()) {
+      long v = hxReadRaw();
+      if (v != 0x7FFFFF && v != -0x800000 && v != -1) buf[got++] = v;
+    }
     else delay(2);
   }
   if (got < n) return false;
-  out = (long)(sum / got);
+  for (int i = 1; i < got; i++) {          // insertion sort, n <= 32
+    long k = buf[i]; int j = i - 1;
+    while (j >= 0 && buf[j] > k) { buf[j + 1] = buf[j]; j--; }
+    buf[j + 1] = k;
+  }
+  int trim = got / 5;
+  long long sum = 0;
+  for (int i = trim; i < got - trim; i++) sum += buf[i];
+  out = (long)(sum / (got - 2 * trim));
   return true;
 }
 
