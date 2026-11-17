@@ -1,5 +1,5 @@
 // =====================================================================
-//  BalancingScale v2.0.0  -  A68 "real tipping balance"
+//  BalancingScale v2.0.1  -  A68 "real tipping balance"
 //  Board: classic ESP32 (ESP32-D0WD-V3, CP210x).  FQBN esp32:esp32:esp32
 //
 //  WHAT IT DOES (plain words)
