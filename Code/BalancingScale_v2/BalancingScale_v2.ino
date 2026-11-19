@@ -432,6 +432,10 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     countsPerG = (float)(c - tareCounts) / g;
     saveCal();
     mqttLogf("CAL done: %.1f g -> %.3f counts per gram", g, countsPerG);
+    // A 5 kg bar at gain 128 should give very roughly 100-200 counts/g. Far below that
+    // means weight is going around the cells (a bar that cannot bend). 11-18 20:25: ~3.
+    if (fabs(countsPerG) < 20.0f)
+      mqttLogf("CAL WARNING: only %.1f counts per gram - check the load cell mounting (bar must be free to bend)", countsPerG);
     return;
   }
   if (!strcmp(msg, "LEVEL_ZERO")) {
