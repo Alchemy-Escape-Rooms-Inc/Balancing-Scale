@@ -309,15 +309,21 @@ bool isLevelSteady() {
 // tare only when the reading is steady (proposal rule)
 bool doTare(const char* why) {
   long a, b;
-  if (!hxAverage(10, a)) { mqttLogf("tare skipped (%s): HX711 not answering", why); return false; }
+  // TARE command = the operator says the pans are empty. It averages 2 x 20 reads and
+  // does NOT apply the gram steadiness test: that test divides by countsPerG, and a bad
+  // stored CAL (11-18 10:46, 15.1 counts/g vs ~3 real) made it refuse every TARE
+  // (11-18 20:23). Automatic tares keep the test so a moving pan is never zeroed.
+  bool forced = strcmp(why, "TARE command") == 0;
+  int n = forced ? 20 : 10;
+  if (!hxAverage(n, a)) { mqttLogf("tare skipped (%s): HX711 not answering", why); return false; }
   delay(300);
-  if (!hxAverage(10, b)) { mqttLogf("tare skipped (%s): HX711 not answering", why); return false; }
-  if (countsPerG != 0 && fabs((float)(a - b) / countsPerG) > STEADY_SPREAD_G) {
+  if (!hxAverage(n, b)) { mqttLogf("tare skipped (%s): HX711 not answering", why); return false; }
+  if (!forced && countsPerG != 0 && fabs((float)(a - b) / countsPerG) > STEADY_SPREAD_G) {
     mqttLogf("tare skipped (%s): scale not empty/steady", why); return false;
   }
+  if (forced) mqttLogf("tare spread between the two averages: %ld counts", labs(a - b));
   // automatic tares (boot, PUZZLE_RESET) must not zero out a pouch left in a pan:
   // only a small drift from the stored zero is accepted; TARE command forces it
-  bool forced = strcmp(why, "TARE command") == 0;
   if (!forced && countsPerG != 0 && tareCounts != 0 &&
       fabs((float)((a + b) / 2 - tareCounts) / countsPerG) > 30.0f) {
     mqttLogf("tare skipped (%s): %.0f g on the pans - empty them, or send TARE",
