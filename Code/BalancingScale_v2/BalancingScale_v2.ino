@@ -330,6 +330,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   }
   if (!strncmp(msg, "NEEDLE_MODE:", 12)) {
     needleFollow = strcasecmp(msg + 12, "PARK") != 0; savePrefBool("nfollow", needleFollow);
+    servoTestHold = false;
     if (!needleFollow) servoMid();
     mqttLogf("NEEDLE_MODE %s", needleFollow ? "FOLLOW" : "PARK"); return;
   }
