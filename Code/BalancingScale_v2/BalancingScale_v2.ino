@@ -246,7 +246,7 @@ void servoMid() {                       // the v1 slack-free centring move
   needleUs = SERVO_MID_US;
 }
 void updateNeedle() {
-  if (puzzleSolved) return;                         // SOLVE holds the needle on yay
+  if (puzzleSolved || servoTestHold) return;        // SOLVE holds yay; SERVO_TEST holds its angle
   if (!needleFollow || !tiltValid || levelRaw < 0) { writeNeedle(SERVO_MID_US); return; }
   if (fabs(tiltDeg) <= LEVEL_TOL_DEG) { writeNeedle(SERVO_MID_US); return; }  // level = dead centre
   writeNeedle(SERVO_MID_US + (int)(needleDir * needleGainUs * tiltDeg));
