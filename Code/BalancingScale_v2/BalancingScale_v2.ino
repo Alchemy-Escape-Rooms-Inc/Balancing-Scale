@@ -106,6 +106,7 @@ int   needleGainUs = 60;                    // flash: us of needle per beam degr
 int   needleDir    = 1;                     // flash: +1 / -1
 bool  needleFollow = true;                  // flash: FOLLOW / PARK
 int   needleUs     = 0;                     // last written
+bool  servoTestHold = false;                // SERVO_TEST in progress (not saved)
 const int NEEDLE_DEADBAND_US = 8;           // ignore tiny changes (no jitter)
 
 // ---------------- state ----------------
