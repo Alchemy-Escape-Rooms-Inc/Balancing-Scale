@@ -507,7 +507,7 @@ void setup() {
   Wire.begin(I2C_SDA, I2C_SCL, 400000);
   Wire.setTimeOut(50);                       // a lifted sensor board must never hang the loop
   loadPrefs();
-  mServo.setPeriodHertz(50);
+  mServo.setPeriodHertz(100);                // as v1.5.1 / v2.0.x (proven on this needle)
   mServo.attach(SERVO_PIN, 500, 2400);
   mServo.writeMicroseconds(SERVO_MID_US); needleUs = SERVO_MID_US;
   Serial.printf("\n%s v%s boot RESET:%s WHY:%s\n", PROP_NAME, VERSION, resetReasonName(), bootWhy);
