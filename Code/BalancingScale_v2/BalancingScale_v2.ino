@@ -280,6 +280,7 @@ void republishAll() {
 void puzzleReset() {
   puzzleSolved = false;
   levelState = false; levelSince = 0;
+  servoTestHold = false;
   servoMid();
   if (mqttClient.connected()) mqttClient.publish(MQTT_TOPIC_STATUS, "ONLINE", true);
   mqttLogf("PUZZLE_RESET complete");
