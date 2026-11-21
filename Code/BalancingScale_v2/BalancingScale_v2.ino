@@ -347,9 +347,9 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   }
   if (!strncmp(msg, "SERVO_TEST:", 11)) {
     int a = constrain(atoi(msg + 11), 0, 180);
-    needleFollow = false;                 // hold the test angle (not saved; reboot restores)
+    servoTestHold = true;                 // hold the test angle (not saved; reboot restores)
     mServo.write(a); needleUs = 0;
-    mqttLogf("SERVO_TEST angle=%d (needle follow paused until NEEDLE_MODE:FOLLOW or reboot)", a); return;
+    mqttLogf("SERVO_TEST angle=%d (needle held until NEEDLE_MODE:FOLLOW, PUZZLE_RESET or reboot)", a); return;
   }
   if (!strncmp(msg, "SERVO_US:", 9)) {
     SERVO_MID_US = constrain(atoi(msg + 9), SERVO_MIN_US, SERVO_MAX_US); savePrefInt("smid", SERVO_MID_US);
