@@ -1,14 +1,14 @@
 // ============================================================
-// MANIFEST.h â€” WatchTower Device Manifest
+// MANIFEST.h - WatchTower Device Manifest
 // This file is parsed by sync_manifests.py for the WatchTower dashboard.
 // Keep all values as #define strings unless noted otherwise.
 // ============================================================
 
 #define DEVICE_NAME           "BalancingScale"
-#define FIRMWARE_VERSION      "2.0.4"
+#define FIRMWARE_VERSION      "2.1.0"
 #define BOARD_TYPE            "ESP32 (classic ESP32-D0WD-V3, CP210x USB bridge)"
 #define ROOM                  "MermaidsTale"
-#define DESCRIPTION           "Real tipping balance (card A68): AS5600 angle sensor at the pivot sees the beam level; two load-cell bars under the post (one HX711) weigh both pans. Level and steady 2 s -> spice grams = total/2 -> matched to the nearest of 5 spice targets. Servo needle shows yay/nay/mid. SOLVED on /status when all 5 spices matched (M3 forwards MermaidsTale/ScaleSolved)."
+#define DESCRIPTION           "Real tipping balance, ANGLE ONLY (load cells scrapped 2026-11-21). AS5600 at the pivot reads the beam angle; the servo needle follows the beam and rests at centre when level. /message/Level true after 1.5 s level and still. Pouches are made to weigh what their coins weigh, so level = correct; the scale cannot tell which spice is on it and never self-solves. SOLVED only via GM SOLVE (M3 forwards MermaidsTale/ScaleSolved)."
 
 #define BUILD_STATUS          "bench"
 #define CODE_HEALTH           "new"
@@ -25,12 +25,12 @@
 #define OTA_PORT              3232
 
 #define SUBSCRIBE_TOPICS      "MermaidsTale/BalancingScale/command"
-#define PUBLISH_TOPICS        "MermaidsTale/BalancingScale/status, MermaidsTale/BalancingScale/log, MermaidsTale/BalancingScale/message/servo, MermaidsTale/BalancingScale/message/ServoState, MermaidsTale/BalancingScale/message/Spice, MermaidsTale/BalancingScale/message/SuccessCount, MermaidsTale/BalancingScale/message/debug, MermaidsTale/BalancingScale/system/servo, MermaidsTale/BalancingScale/system/Spice/weight, MermaidsTale/BalancingScale/system/Coins/weight, MermaidsTale/BalancingScale/{Yeast|SugarCane|Vanilla|Molasses|Cloves}"
-#define SUPPORTED_COMMANDS    "PING, STATUS (reply ... | Tilt | W | Magnet | HX711 | Cal | Level | Matched | IP:x.x.x.x | OTA:3232 | RSSI | UPxs), RESET, PUZZLE_RESET, SOLVE, TARE, CAL:<grams>, LEVEL_ZERO, LEARN:<Spice>, TARGETS, SCALE_DEBUG:<sec>, SERVO_TEST:<deg>, SERVO_US:<us>. HALTCOIN/HALTSPICE/REBOOTCOIN/REBOOTSPICE/RFIDDIAG removed (logged as removed)."
+#define PUBLISH_TOPICS        "MermaidsTale/BalancingScale/status, MermaidsTale/BalancingScale/log, MermaidsTale/BalancingScale/message/Level, MermaidsTale/BalancingScale/message/tilt, MermaidsTale/BalancingScale/message/servo, MermaidsTale/BalancingScale/message/debug, MermaidsTale/BalancingScale/system/servo"
+#define SUPPORTED_COMMANDS    "PING, STATUS (reply ... | Tilt | Raw | Level | Magnet(st agc) | LevelSet | Needle | IP:x.x.x.x | OTA:3232 | RSSI | UPxs), RESET, PUZZLE_RESET, SOLVE, LEVEL_ZERO, NEEDLE_GAIN:<us per deg>, NEEDLE_DIR:<1|-1>, NEEDLE_MODE:<FOLLOW|PARK>, LEVEL_TOL:<deg>, SCALE_DEBUG:<sec>, SERVO_TEST:<deg>, SERVO_US:<us>. TARE/CAL/LEARN/TARGETS and the RFID commands are logged as removed."
 
 // Hardware
-#define PIN_CONFIG            "HX711 DT=13 SCK=12, AS5600 SDA=21 SCL=22 (0x36), SERVO=14. Proven by A68_PinFinder 2026-11-16."
-#define COMPONENTS            "2x bar load cell in parallel + 1x HX711, 1x AS5600 + diametric magnet on the pivot, 1x indicator servo"
-#define KNOWN_QUIRKS          "Classic ESP32. GPIO12 (strapping) carries HX711 SCK; board boots fine with it (tested). Calibration (tare, counts/g, level angle, 5 spice targets) lives in flash (Preferences 'scale'). Automatic tare at boot/PUZZLE_RESET skips if >30 g on the pans. A match needs a fresh balance after boot/PUZZLE_RESET. Spice targets default to 60 g per point until LEARN:<Spice> sets the real ones. SOLVED not retained."
+#define PIN_CONFIG            "AS5600 SDA=21 SCL=22 (0x36), SERVO=14 (red to 5V, brown to GND, orange to 14). GPIO12/13 (old HX711) unused."
+#define COMPONENTS            "1x AS5600 + diametric magnet on the pivot (board held in the blue cradle), 1x indicator servo"
+#define KNOWN_QUIRKS          "Classic ESP32. Magnet health is re-judged on every read (no boot latch); a fault is logged only after 3 s bad, usually the sensor board lifted out of its cradle by the wires. Settings (level angle, needle gain/dir/mode, level tolerance, servo centre) in flash (Preferences 'scale'); level key carries over from v2.0.x. Boot line shows WHY:<cause> of the last software restart. MiniBarrels BarrelsRFIDs still waits for per-spice scale credits this version never sends: the rack needs its own change. SOLVED not retained."
 
 #define REPO_URL              "https://github.com/Alchemy-Escape-Rooms-Inc/Balancing-Scale"
