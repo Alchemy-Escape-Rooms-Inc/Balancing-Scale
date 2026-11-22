@@ -1,5 +1,5 @@
 // =====================================================================
-//  BalancingScale v2.1.0  -  A68 tipping balance, ANGLE ONLY
+//  BalancingScale v2.1.1  -  A68 tipping balance, ANGLE ONLY
 //  Board: classic ESP32 (ESP32-D0WD-V3, CP210x).  FQBN esp32:esp32:esp32
 //
 //  WHAT IT DOES (plain words)
