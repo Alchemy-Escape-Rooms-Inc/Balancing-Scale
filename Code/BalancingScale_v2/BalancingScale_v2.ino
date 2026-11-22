@@ -280,6 +280,7 @@ void republishAll() {
 void puzzleReset() {
   puzzleSolved = false;
   levelState = false; levelSince = 0;
+  pubSub(MQTT_TOPIC_MESSAGE, "Level", "false");   // say so, or listeners keep the last "true"
   servoTestHold = false;
   servoMid();
   if (mqttClient.connected()) mqttClient.publish(MQTT_TOPIC_STATUS, "ONLINE", true);
