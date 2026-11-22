@@ -462,7 +462,8 @@ void evaluate() {
   }
 
   // Level = within tolerance AND still (wander under STILL_SPAN_DEG) for STEADY_MS
-  bool inTol = tiltValid && fabs(tiltDeg) <= LEVEL_TOL_DEG;
+  // Only a live angle can earn Level: the needle may hold through a 3 s blip, Level may not.
+  bool inTol = tiltValid && magnetGood() && fabs(tiltDeg) <= LEVEL_TOL_DEG;
   if (inTol) {
     if (!levelSince) { levelSince = now; winMin = winMax = tiltDeg; }
     if (tiltDeg < winMin) winMin = tiltDeg;
