@@ -202,9 +202,9 @@ bool asRead() {
 const char* magnetName() {
   if (!asOk) return "NO_SENSOR";
   if (magnetStatus & 0x08) return "STRONG";
-  if (magnetStatus & 0x10) return "WEAK";
-  if (magnetStatus & 0x20) return "OK";
-  return "NONE";
+  if (!(magnetStatus & 0x20)) return "NOT_DETECTED";   // MD first: 0x13 (ML without MD) is no magnet
+  if (magnetStatus & 0x10) return "WEAK";              // detected but weak: usable
+  return "OK";
 }
 // MD (0x20) set and MH (0x08) clear = angle usable. WEAK (ML) is a warning only.
 // Judged on EVERY read: a board lifted out of its cradle comes back by itself.
