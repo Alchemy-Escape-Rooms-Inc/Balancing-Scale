@@ -60,7 +60,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -253,13 +253,18 @@ def find_cards(gray, cfg):
     lo_a, hi_a = cfg["card_min_area"], cfg["card_max_area"]
     lo_r, hi_r = cfg["card_aspect"]
     found = []
-    for thr, opened in [(t, o) for t in cfg["brightness_steps"] for o in (False, True)]:
+    H, W = gray.shape
+    for thr, cut in [(t, o) for t in cfg["brightness_steps"] for o in (0, 5, 25)]:
         m = (blur > thr).astype(np.uint8) * 255
-        if opened:                                    # cuts thin bright bridges (twine, pan rim) off the card
-            m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+        if cut:                                       # cuts bright things that touch the card off it:
+            m = cv2.morphologyEx(                     # 5 = twine / pan rim, 25 = a paper strip or ribbon
+                m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (cut, cut)))
         contours, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for c in contours:
+            bx, by, bw, bh = cv2.boundingRect(c)
+            if bx <= 1 or by <= 1 or bx + bw >= W - 1 or by + bh >= H - 1:
+                continue                              # cut by the picture edge: not a whole card
             area = cv2.contourArea(c)
             if not (lo_a <= area <= hi_a):
                 continue
