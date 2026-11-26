@@ -60,7 +60,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -79,6 +79,9 @@ DEFAULT_CONFIG = {
     "spices": ["Yeast", "SugarCane", "Vanilla", "Molasses", "Cloves"],
     # part of the 2560x1920 picture that holds both pans through their whole swing: x0, y0, x1, y1
     "roi": [850, 1050, 1550, 1900],
+    # parts of that box that are NOT the scale (x0, y0, x1, y1 inside the box): the table corner
+    # at the lower left, where pouches wait their turn - a label lying there must not count
+    "ignore": [[0, 640, 240, 850]],
     # label card size limits in picture pixels
     "card_min_area": 4000,
     "card_max_area": 26000,
@@ -275,6 +278,8 @@ def find_cards(gray, cfg):
                 continue
             if not (lo_r <= max(w, h) / min(w, h) <= hi_r):
                 continue
+            if any(ix0 <= cx <= ix1 and iy0 <= cy <= iy1 for ix0, iy0, ix1, iy1 in cfg.get("ignore", [])):
+                continue                              # lies on the table, not on the scale
             if any(np.hypot(cx - f["center"][0], cy - f["center"][1]) < 40 for f in found):
                 continue                              # same card already found at a brighter step
             hull = cv2.convexHull(c)
@@ -678,6 +683,8 @@ def draw_debug(frame, cfg, r, path):
     x0, y0, x1, y1 = cfg["roi"]
     img = frame.copy()
     cv2.rectangle(img, (x0, y0), (x1, y1), (0, 255, 255), 3)
+    for ix0, iy0, ix1, iy1 in cfg.get("ignore", []):
+        cv2.rectangle(img, (x0 + ix0, y0 + iy0), (x0 + ix1, y0 + iy1), (0, 0, 255), 3)
     for c in r["cards"]:
         q = (c["quad"] + [x0, y0]).astype(np.int32)
         cv2.polylines(img, [q], True, (0, 255, 0), 4)
