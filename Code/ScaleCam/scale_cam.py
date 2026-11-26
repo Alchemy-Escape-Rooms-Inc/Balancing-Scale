@@ -29,6 +29,8 @@ so M3, Unreal and the AI characters need no change:
             MermaidsTale/BalancingScale/<Spice>                true  when that spice is credited
             MermaidsTale/BalancingScale/message/Spice          what the camera sees right now
             MermaidsTale/BalancingScale/command                YAY when a spice is correct (needle to YAY)
+            MermaidsTale/BalancingScale/command                EMPTY / LOADED: nothing / something on the pans
+                                                               (EMPTY = needle rests in the middle)
             MermaidsTale/BalancingScale/command                SOLVE at 5 of 5 (board swings to YAY and
                                                                sends SOLVED on /status -> M3 ScaleSolved)
             MermaidsTale/BalancingScale/log                    "ScaleCam: ..." lines
@@ -61,7 +63,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -83,6 +85,12 @@ DEFAULT_CONFIG = {
     # parts of that box that are NOT the scale (x0, y0, x1, y1 inside the box): the table corner
     # at the lower left, where pouches wait their turn - a label lying there must not count
     "ignore": [[0, 640, 240, 850], [0, 0, 360, 270]],   # table corner; shelf behind the coin pan (11-26: a pouch parked there was read as the spice on the scale)
+    # where the two pans sit when the scale is EMPTY (x0, y0, x1, y1 inside the box): coin pan,
+    # spice pan. Only these are compared with the empty photo to say "nothing on the scale",
+    # so pouches parked on the shelf or the table do not count as "on the scale".
+    "pan_boxes": [[110, 300, 350, 430], [370, 460, 655, 665]],
+    "pan_changed_cells": 2,         # this many changed 50 px cells inside the pan boxes = something is on a pan
+    "empty_resend_s": 60,           # repeat EMPTY to the board this often (board forgets it after 150 s)
     # label card size limits in picture pixels
     "card_min_area": 4000,
     "card_max_area": 26000,
@@ -392,6 +400,27 @@ def loaded_vs_empty(gray):
     return changed >= 4
 
 
+def pans_changed(gray, cfg):
+    """How many 50 px cells inside the two pan boxes differ from the saved empty photo;
+    None = no empty photo saved yet (--learn-empty)."""
+    if not os.path.exists(EMPTY_REF_PATH):
+        return None
+    ref = cv2.imread(EMPTY_REF_PATH, cv2.IMREAD_GRAYSCALE)
+    if ref is None or ref.shape != gray.shape:
+        return None
+    a = cv2.GaussianBlur(gray, (0, 0), 4).astype(np.float32)
+    b = cv2.GaussianBlur(ref, (0, 0), 4).astype(np.float32)
+    a *= (np.median(b) + 1.0) / (np.median(a) + 1.0)          # room lights brighter/dimmer
+    diff = np.abs(a - b)
+    cell, changed = 50, 0
+    for x0, y0, x1, y1 in cfg["pan_boxes"]:
+        for y in range(y0, y1 - cell + 1, cell):
+            for x in range(x0, x1 - cell + 1, cell):
+                if diff[y:y + cell, x:x + cell].mean() > 22:
+                    changed += 1
+    return changed
+
+
 # --------------------------------------------------------------------------
 # deciding: pure logic, no camera and no MQTT in here (see selftest)
 # --------------------------------------------------------------------------
@@ -625,6 +654,9 @@ def run_forever(cfg):
     print("ScaleCam v%s watching the scale (camera %s)" % (VERSION, cfg["camera_ip"]), flush=True)
     seen_hist = deque(maxlen=3)
     seen_pub = None
+    empty_hist = deque(maxlen=2)
+    empty_state = None            # True = told the board EMPTY, False = told it LOADED
+    empty_sent = 0.0
     hb = sa = 0.0
     last_stamp = 0.0
 
@@ -671,6 +703,16 @@ def run_forever(cfg):
             judge.on_read(now, is_card, scores, loaded)
             seen = clear_pick(scores, cfg) or ("unclear" if is_card else "none")
             seen_hist.append(seen)
+            # nothing on either pan -> tell the board, so the needle rests in the middle
+            pc = None if is_card else pans_changed(r["gray"], cfg)
+            empty_hist.append(pc is not None and pc < cfg["pan_changed_cells"])
+            now_empty = all(empty_hist) if len(empty_hist) == 2 else None
+            if now_empty is True and (empty_state is not True or now - empty_sent >= cfg["empty_resend_s"]):
+                mq.pub("command", "EMPTY")
+                empty_state, empty_sent = True, now
+            elif empty_state is True and not empty_hist[-1]:
+                mq.pub("command", "LOADED")       # one look is enough to start following again
+                empty_state = False
             if len(seen_hist) == 3 and len(set(seen_hist)) == 1 and seen != seen_pub:
                 seen_pub = seen
                 mq.pub("message/Spice", seen)
@@ -722,6 +764,7 @@ def run_once(cfg, debug):
             i + 1, [round(v) for v in c["center"]], clear_pick(c["scores"], cfg) or "unclear",
             {k: round(v, 2) for k, v in sorted(c["scores"].items(), key=lambda kv: -kv[1])}))
     print("loaded vs empty photo:", loaded_vs_empty(r["gray"]))
+    print("pan cells changed vs empty photo:", pans_changed(r["gray"], cfg), "(empty = under %d)" % cfg["pan_changed_cells"])
     if debug:
         draw_debug(frame, cfg, r, os.path.join(HERE, "scale_debug.jpg"))
 

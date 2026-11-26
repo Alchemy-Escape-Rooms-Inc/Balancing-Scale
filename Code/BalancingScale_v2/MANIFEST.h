@@ -5,7 +5,7 @@
 // ============================================================
 
 #define DEVICE_NAME           "BalancingScale"
-#define FIRMWARE_VERSION      "2.2.1"
+#define FIRMWARE_VERSION      "2.2.2"
 #define BOARD_TYPE            "ESP32 (classic ESP32-D0WD-V3, CP210x USB bridge)"
 #define ROOM                  "MermaidsTale"
 #define DESCRIPTION           "Real tipping balance, ANGLE ONLY (load cells scrapped 2026-11-21). AS5600 at the pivot reads the beam angle; the servo needle follows the beam and rests at centre when level. /message/Level true after 1.5 s level and still. Pouches are made to weigh what their coins weigh, so level = correct; the board cannot tell which spice is on it. Code/ScaleCam/scale_cam.py (room camera 10.1.10.45) reads the pouch label and, on Level true, credits that spice (message/SuccessCount, BalancingScale/<Spice>); at 5 of 5 it sends SOLVE. SOLVED via ScaleCam SOLVE or GM SOLVE (M3 forwards MermaidsTale/ScaleSolved)."

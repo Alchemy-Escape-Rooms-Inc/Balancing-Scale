@@ -1,5 +1,5 @@
 // =====================================================================
-//  BalancingScale v2.2.1  -  A68 tipping balance, ANGLE ONLY
+//  BalancingScale v2.2.2  -  A68 tipping balance, ANGLE ONLY
 //  Board: classic ESP32 (ESP32-D0WD-V3, CP210x).  FQBN esp32:esp32:esp32
 //
 //  WHAT IT DOES (plain words)
@@ -40,6 +40,11 @@
 //
 //  SCALE COMMANDS (on /command, never retained)
 //    LEVEL_ZERO          beam held level -> store this angle as level
+//    EMPTY / LOADED      (v2.2.2, sent by ScaleCam) EMPTY = the camera sees nothing
+//                        on either pan -> needle parks in the middle even if the
+//                        empty beam hangs tilted. LOADED = follow the beam again.
+//                        ScaleCam repeats EMPTY every minute; with no repeat for
+//                        150 s the board goes back to following by itself.
 //    LEVEL_RAW:<0-4095>  (v2.2.1) store this raw sensor angle as level, so the
 //                        level point can sit in the MIDDLE of where the correct
 //                        pouch + coin pairs rest (they do not all rest alike)
@@ -64,7 +69,7 @@
 #include <Preferences.h>
 #include <esp_task_wdt.h>
 
-#define VERSION   "2.2.1"
+#define VERSION   "2.2.2"
 #define PROP_NAME "BalancingScale"
 
 #define MQTT_TOPIC          "MermaidsTale/BalancingScale"
@@ -115,6 +120,9 @@ bool  needleFollow = true;                  // flash: FOLLOW / PARK
 int   needleUs     = 0;                     // last written
 bool  servoTestHold = false;                // SERVO_TEST in progress (not saved)
 bool  yayHold      = false;                // YAY command: hold yay while the beam stays level
+bool  emptyPark    = false;                // EMPTY command: nothing on the pans -> needle centred
+unsigned long emptyAtMs = 0;               // last EMPTY received
+const unsigned long EMPTY_EXPIRE_MS = 150000UL;
 const int NEEDLE_DEADBAND_US = 8;           // ignore tiny changes (no jitter)
 
 // ---------------- state ----------------
@@ -255,7 +263,12 @@ void servoMid() {                       // the v1 slack-free centring move
   needleUs = SERVO_MID_US;
 }
 void updateNeedle() {
-  if (puzzleSolved || servoTestHold || yayHold) return;   // SOLVE / YAY hold yay; SERVO_TEST holds its angle
+  if (puzzleSolved || servoTestHold) return;        // SOLVE holds yay; SERVO_TEST holds its angle
+  if (emptyPark && millis() - emptyAtMs > EMPTY_EXPIRE_MS) {   // camera went quiet: follow again
+    emptyPark = false; pubSub(MQTT_TOPIC_MESSAGE, "servo", "follow");
+  }
+  if (emptyPark) { writeNeedle(SERVO_MID_US); return; }       // nothing on the scale = middle
+  if (yayHold) return;                              // YAY holds yay while the beam stays level
   if (!needleFollow || !tiltValid || levelRaw < 0) { writeNeedle(SERVO_MID_US); return; }
   if (fabs(tiltDeg) <= LEVEL_TOL_DEG) { writeNeedle(SERVO_MID_US); return; }  // level = dead centre
   writeNeedle(SERVO_MID_US + (int)(needleDir * needleGainUs * tiltDeg));
@@ -289,7 +302,7 @@ void puzzleReset() {
   puzzleSolved = false;
   levelState = false; levelSince = 0;
   pubSub(MQTT_TOPIC_MESSAGE, "Level", "false");   // say so, or listeners keep the last "true"
-  servoTestHold = false; yayHold = false;
+  servoTestHold = false; yayHold = false; emptyPark = false;
   servoMid();
   if (mqttClient.connected()) mqttClient.publish(MQTT_TOPIC_STATUS, "ONLINE", true);
   mqttLogf("PUZZLE_RESET complete");
@@ -322,10 +335,22 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     publishSolved();
     return;
   }
+  if (!strcmp(msg, "EMPTY")) {          // ScaleCam: both pans empty -> needle to the middle
+    emptyAtMs = millis();
+    if (!emptyPark && !puzzleSolved) {
+      emptyPark = true; yayHold = false; servoTestHold = false;
+      servoMid();
+    }
+    return;
+  }
+  if (!strcmp(msg, "LOADED")) {         // ScaleCam: something is on the scale -> follow the beam
+    if (emptyPark) { emptyPark = false; pubSub(MQTT_TOPIC_MESSAGE, "servo", "follow"); }
+    return;
+  }
   if (!strcmp(msg, "YAY")) {            // ScaleCam: spice label read + beam level = correct
     if (puzzleSolved) return;
     if (!levelState) { mqttLogf("YAY refused: beam is not level (tilt %.1f)", tiltDeg); return; }
-    yayHold = true; servoTestHold = false;
+    yayHold = true; servoTestHold = false; emptyPark = false;
     writeNeedle(SERVO_MAX_US);
     pubSub(MQTT_TOPIC_MESSAGE, "servo", "yay");
     return;
