@@ -1,0 +1,4 @@
+.camera_password
+__pycache__/
+*.log
+debug/

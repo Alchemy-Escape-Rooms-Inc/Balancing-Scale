@@ -88,3 +88,20 @@ M3 matches `SOLVED` on `/status` and forwards `MermaidsTale/ScaleSolved=true`. M
 
 ## Over-the-Air Updates
 OTA is on: hostname `BalancingScale`, port 3232, and the password is the Wi-Fi password. Build with an explicit `--build-path` and upload with `--input-dir`, because uploading from a sketch path once sent a stale cached build to the board.
+
+## ScaleCam (v2 scale): the camera names the spice
+
+The v2 scale is a real balance and only knows "the beam is level". `Code/ScaleCam/scale_cam.py` runs on the game PC, watches the scale with the room camera at 10.1.10.45 and reads the white label card on the pouch.
+
+**Spice seen by the camera + `message/Level` = `true` from the board = that spice is correct.** Each spice counts once; at 5 of 5 it sends `SOLVE` to the board.
+
+If the label is not clear it deduces: never a spice already weighed, and of the spices left the one the label looks most like (the only one left, if one is left). A guess is corrected later if that spice shows up with a clear label.
+
+| Message | Meaning |
+|---|---|
+| `MermaidsTale/BalancingScale/message/SuccessCount` | Spices credited so far (M3 ding events) |
+| `MermaidsTale/BalancingScale/{Yeast,SugarCane,Vanilla,Molasses,Cloves}` | `true` when that spice is credited |
+| `MermaidsTale/BalancingScale/message/Spice` | What the camera sees now (`<Spice>`, `unclear`, `none`) |
+| `MermaidsTale/BalancingScale/vision/status`, `/vision/heartbeat` | ScaleCam alive / camera seeing |
+
+Setup, once per label: put that pouch on the scale label up, run `python scale_cam.py --learn <Spice>`. With the scale empty and level run `python scale_cam.py --learn-empty`. `python scale_cam.py --once --debug` shows what it sees. START_ESCAPE_ROOM.bat starts it in a "ScaleCam" window.
