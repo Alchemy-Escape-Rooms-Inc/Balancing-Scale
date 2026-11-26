@@ -61,7 +61,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -95,6 +95,9 @@ DEFAULT_CONFIG = {
     "clear_score": 0.50,
     # ...and beats the second-best spice by at least this much
     "clear_margin": 0.10,
+    # a white patch whose best match is below this is NOT a label (the burlap pad in an
+    # empty pan scored 0.19-0.26 and was counted as a guessed spice on 11-26)
+    "card_min": 0.30,
     # a guess made with at least this much likeness is trusted like a clear read later on
     "guess_support": 0.35,
     "decide_wait_s": 3.0,           # level but label unclear: keep looking this long, then deduce
@@ -662,9 +665,11 @@ def run_forever(cfg):
         if cam_ok and g.stamp != last_stamp:
             last_stamp = g.stamp
             r = read_frame(frame, cfg, book)
-            loaded = loaded_vs_empty(r["gray"]) if judge.level and not r["card"] else None
-            judge.on_read(now, r["card"], r["scores"], loaded)
-            seen = clear_pick(r["scores"], cfg) or ("unclear" if r["card"] else "none")
+            is_card = bool(r["card"]) and max(r["scores"].values(), default=0.0) >= cfg["card_min"]
+            scores = r["scores"] if is_card else {}
+            loaded = loaded_vs_empty(r["gray"]) if judge.level and not is_card else None
+            judge.on_read(now, is_card, scores, loaded)
+            seen = clear_pick(scores, cfg) or ("unclear" if is_card else "none")
             seen_hist.append(seen)
             if len(seen_hist) == 3 and len(set(seen_hist)) == 1 and seen != seen_pub:
                 seen_pub = seen
