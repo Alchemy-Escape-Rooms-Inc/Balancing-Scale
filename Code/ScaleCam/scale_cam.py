@@ -55,12 +55,12 @@ import threading
 import time
 from collections import deque
 
-os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
-os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "8")
-import cv2  # noqa: E402
-import numpy as np  # noqa: E402
+import urllib.request
 
-VERSION = "1.0.0"
+import cv2
+import numpy as np
+
+VERSION = "1.1.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -73,7 +73,6 @@ STATUS_REASSERT_S = 60.0
 DEFAULT_CONFIG = {
     "camera_ip": "10.1.10.45",
     "camera_user": "admin",
-    "stream": "h264Preview_01_main",
     "mqtt_host": "10.1.10.115",
     "root": "MermaidsTale/BalancingScale/",
     # the five spices, spelled exactly as the MQTT topic names
@@ -95,7 +94,7 @@ DEFAULT_CONFIG = {
     "decide_wait_s": 3.0,           # level but label unclear: keep looking this long, then deduce
     "pre_level_s": 4.0,             # label reads from this long before "level" also count
     "pan_clear_s": 2.0,             # no label seen this long = the pouch was taken off
-    "interval": 0.3,
+    "interval": 0.1,                # the camera takes about 1.5 s per still photo, that sets the pace
 }
 
 
@@ -121,40 +120,82 @@ def camera_password():
     sys.exit("No camera password: set REOLINK_PASSWORD or create .camera_password")
 
 
-def rtsp_url(cfg):
-    return "rtsp://%s:%s@%s:554/%s" % (
-        cfg["camera_user"], camera_password(), cfg["camera_ip"], cfg["stream"])
-
-
 class FrameGrabber:
-    """Keeps reading the stream in the background so we always get the newest frame."""
+    """Keeps asking the camera for a fresh still photo (web interface, login token).
 
-    def __init__(self, url):
-        self.url = url
+    v1.0.0 read the live video stream (RTSP). This Reolink shuffles two video streams
+    together when a second reader connects from the same PC ("RTP: bad cseq" flood,
+    smeared pictures) - which happened every time --learn / --once ran while the puzzle
+    was running. Still photos have no such problem, any number of readers can ask."""
+
+    def __init__(self, cfg, background=True):
+        self.base = "http://%s/cgi-bin/api.cgi" % cfg["camera_ip"]
+        self.user = cfg["camera_user"]
+        self.token = None
+        self.token_until = 0.0
         self.frame = None
         self.stamp = 0.0
         self.lock = threading.Lock()
         self.running = True
-        threading.Thread(target=self._loop, daemon=True).start()
+        if background:
+            threading.Thread(target=self._loop, daemon=True).start()
+
+    def _login(self):
+        body = json.dumps([{"cmd": "Login", "param": {"User": {
+            "userName": self.user, "password": camera_password()}}}]).encode()
+        req = urllib.request.Request(self.base + "?cmd=Login", data=body,
+                                     headers={"Content-Type": "application/json"})
+        r = json.loads(urllib.request.urlopen(req, timeout=10).read())
+        tok = r[0]["value"]["Token"]
+        self.token = tok["name"]
+        self.token_until = time.time() + max(60, int(tok.get("leaseTime", 3600)) - 120)
+
+    def logout(self):
+        if not self.token:
+            return
+        try:
+            req = urllib.request.Request(self.base + "?cmd=Logout&token=" + self.token,
+                                         data=json.dumps([{"cmd": "Logout", "param": {}}]).encode(),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=5).read()
+        except Exception:
+            pass
+        self.token = None
+
+    def snap(self):
+        """One full-size picture, or None."""
+        if not self.token or time.time() > self.token_until:
+            self.logout()
+            self._login()
+        data = urllib.request.urlopen(
+            "%s?cmd=Snap&channel=0&rs=scalecam%d&token=%s" % (self.base, int(time.time() * 1000), self.token),
+            timeout=15).read()
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:                               # the camera answered with an error text: token no longer good
+            self.token = None
+        return img
 
     def _loop(self):
+        bad = 0
         while self.running:
-            cap = cv2.VideoCapture(self.url, cv2.CAP_FFMPEG)
-            if not cap.isOpened():
-                print("[cam] cannot open stream, retrying in 5 s", flush=True)
-                time.sleep(5)
+            try:
+                img = self.snap()
+            except Exception as e:
+                img = None
+                self.token = None
+                if bad == 0:
+                    print("[cam] no picture from the camera (%s), retrying" % type(e).__name__, flush=True)
+            if img is None:
+                bad += 1
+                time.sleep(min(5.0, 0.5 * bad))
                 continue
-            while self.running:
-                ok, frame = cap.read()
-                if not ok:
-                    print("[cam] stream dropped, reconnecting", flush=True)
-                    break
-                with self.lock:
-                    self.frame, self.stamp = frame, time.time()
-            cap.release()
-            time.sleep(1)
+            if bad:
+                print("[cam] pictures are back", flush=True)
+            bad = 0
+            with self.lock:
+                self.frame, self.stamp = img, time.time()
 
-    def latest(self, max_age=3.0, timeout=15.0):
+    def latest(self, max_age=5.0, timeout=15.0):
         end = time.time() + timeout
         while time.time() < end:
             with self.lock:
@@ -164,14 +205,21 @@ class FrameGrabber:
         return None
 
 
-def grab_settled(cfg, settle=6.0):
-    """One clean frame (the first frames after connecting can be smeared)."""
-    g = FrameGrabber(rtsp_url(cfg))
-    time.sleep(settle)
-    frame = g.latest()
-    g.running = False
+def grab_settled(cfg):
+    """One clean picture for the tools (--learn, --once ...)."""
+    g = FrameGrabber(cfg, background=False)
+    frame = None
+    for _ in range(3):
+        try:
+            frame = g.snap()
+        except Exception as e:
+            print("[cam] %s" % e, flush=True)
+        if frame is not None:
+            break
+        time.sleep(1)
+    g.logout()
     if frame is None:
-        sys.exit("Could not get a frame from the camera")
+        sys.exit("Could not get a picture from the camera")
     return frame
 
 
@@ -544,7 +592,7 @@ def run_forever(cfg):
             solve["sent_at"], solve["confirmed"] = time.time(), False
 
     judge = ScaleJudge(cfg, emit)
-    g = FrameGrabber(rtsp_url(cfg))
+    g = FrameGrabber(cfg)
     missing = [s for s in cfg["spices"] if s not in book.learned()]
     print("ScaleCam v%s watching the scale (camera %s)" % (VERSION, cfg["camera_ip"]), flush=True)
     seen_hist = deque(maxlen=3)
