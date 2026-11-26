@@ -60,7 +60,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -83,8 +83,10 @@ DEFAULT_CONFIG = {
     "card_min_area": 4000,
     "card_max_area": 26000,
     "card_min_fill": 0.80,          # how box-shaped the bright patch must be
-    "card_aspect": [1.05, 2.0],     # long side / short side
-    "brightness_steps": [200, 180, 160, 140],
+    "card_aspect": [1.0, 2.0],      # long side / short side (a card seen at a slant looks square)
+    # the room lights change colour and strength all the time, so the card is looked for at many
+    # brightness levels - at one of them it stands free of the shiny pan
+    "brightness_steps": [230, 220, 210, 200, 190, 180, 170, 160, 150, 140, 130, 120, 110, 100],
     # a label is CLEAR when its best match is at least this good...
     "clear_score": 0.50,
     # ...and beats the second-best spice by at least this much
@@ -251,8 +253,10 @@ def find_cards(gray, cfg):
     lo_a, hi_a = cfg["card_min_area"], cfg["card_max_area"]
     lo_r, hi_r = cfg["card_aspect"]
     found = []
-    for thr in cfg["brightness_steps"]:
+    for thr, opened in [(t, o) for t in cfg["brightness_steps"] for o in (False, True)]:
         m = (blur > thr).astype(np.uint8) * 255
+        if opened:                                    # cuts thin bright bridges (twine, pan rim) off the card
+            m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
         contours, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for c in contours:
@@ -310,7 +314,11 @@ class LabelBook:
 
     def scores(self, card_img):
         """spice -> 0..1 likeness (only spices that have a saved label)."""
-        views = [_prep(card_img), _prep(cv2.rotate(card_img, cv2.ROTATE_180))]   # card may lie upside down
+        # the card may lie upside down; seen at a slant it can also look almost square, and then
+        # the long and short sides get swapped - so try all four turns
+        views = [_prep(card_img), _prep(cv2.rotate(card_img, cv2.ROTATE_180))]
+        for rot in (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
+            views.append(_prep(cv2.resize(cv2.rotate(card_img, rot), (CARD_W, CARD_H))))
         out = {}
         for sp, tpls in self.templates.items():
             best = None
