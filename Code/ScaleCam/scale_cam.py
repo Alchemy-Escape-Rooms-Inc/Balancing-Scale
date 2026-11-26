@@ -28,6 +28,7 @@ so M3, Unreal and the AI characters need no change:
   publishes MermaidsTale/BalancingScale/message/SuccessCount   0..5  (M3 "Balancing Scale Correct" dings)
             MermaidsTale/BalancingScale/<Spice>                true  when that spice is credited
             MermaidsTale/BalancingScale/message/Spice          what the camera sees right now
+            MermaidsTale/BalancingScale/command                YAY when a spice is correct (needle to YAY)
             MermaidsTale/BalancingScale/command                SOLVE at 5 of 5 (board swings to YAY and
                                                                sends SOLVED on /status -> M3 ScaleSolved)
             MermaidsTale/BalancingScale/log                    "ScaleCam: ..." lines
@@ -60,7 +61,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -396,6 +397,7 @@ class ScaleJudge:
          ("credit", spice)   a spice was just credited (guess or sure)
          ("count", n)        credited total changed
          ("solved", None)    all spices credited
+         ("yay", spice)      a correct spice is on a level scale -> needle to YAY
          ("log", text)
     """
 
@@ -475,6 +477,7 @@ class ScaleJudge:
         self.decided = True
         self.emit("log", "%s CORRECT (%s) - %d of %d" % (spice, why, len(self.credited), len(self.spices)))
         self.emit("credit", spice)
+        self.emit("yay", spice)
         self.emit("count", len(self.credited))
         if len(self.credited) == len(self.spices) and not self.solved:
             self.solved = True
@@ -501,12 +504,14 @@ class ScaleJudge:
             elif entry["sure"] or self.hold == clear:
                 self.decided = True
                 self.emit("log", "%s is level again - already counted" % clear)
+                self.emit("yay", clear)
             else:
                 # this spice was credited earlier on a GUESS
                 if entry["scores"].get(clear, 0.0) >= self.cfg["guess_support"]:
                     entry["sure"] = True              # the guess had good support: same pouch weighed again
                     self.decided = True
                     self.emit("log", "%s is level again - already counted (earlier guess confirmed)" % clear)
+                    self.emit("yay", clear)
                 else:
                     # weak guess, so the earlier pouch was really another spice: move that guess
                     moved = self._best_remaining(entry["scores"], exclude=(clear,))
@@ -604,6 +609,8 @@ def run_forever(cfg):
             mq.pub(value, "true")
         elif kind == "count":
             mq.pub("message/SuccessCount", str(value))
+        elif kind == "yay":
+            mq.pub("command", "YAY")          # board swings the needle to YAY while the beam stays level
         elif kind == "solved":
             mq.log("ALL %d SPICES CORRECT - sending SOLVE to the scale" % len(cfg["spices"]))
             mq.pub("command", "SOLVE")
