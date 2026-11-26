@@ -1,5 +1,5 @@
 // =====================================================================
-//  BalancingScale v2.2.0  -  A68 tipping balance, ANGLE ONLY
+//  BalancingScale v2.2.1  -  A68 tipping balance, ANGLE ONLY
 //  Board: classic ESP32 (ESP32-D0WD-V3, CP210x).  FQBN esp32:esp32:esp32
 //
 //  WHAT IT DOES (plain words)
@@ -40,6 +40,9 @@
 //
 //  SCALE COMMANDS (on /command, never retained)
 //    LEVEL_ZERO          beam held level -> store this angle as level
+//    LEVEL_RAW:<0-4095>  (v2.2.1) store this raw sensor angle as level, so the
+//                        level point can sit in the MIDDLE of where the correct
+//                        pouch + coin pairs rest (they do not all rest alike)
 //    NEEDLE_GAIN:<us>    needle travel per beam degree (servo microseconds)
 //    NEEDLE_DIR:<1|-1>   flip which way the needle swings
 //    NEEDLE_MODE:<FOLLOW|PARK>  follow the beam, or park at centre
@@ -61,7 +64,7 @@
 #include <Preferences.h>
 #include <esp_task_wdt.h>
 
-#define VERSION   "2.2.0"
+#define VERSION   "2.2.1"
 #define PROP_NAME "BalancingScale"
 
 #define MQTT_TOPIC          "MermaidsTale/BalancingScale"
@@ -333,6 +336,13 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     levelRaw = angleRaw; savePrefInt("level", levelRaw);
     tiltDeg = 0; tiltValid = true;
     mqttLogf("LEVEL_ZERO stored: raw %d", levelRaw);
+    return;
+  }
+  if (!strncmp(msg, "LEVEL_RAW:", 10)) {
+    int r = atoi(msg + 10);
+    if (r < 0 || r > 4095) { mqttLogf("LEVEL_RAW refused: 0 to 4095"); return; }
+    levelRaw = r; savePrefInt("level", levelRaw); tiltValid = false;
+    mqttLogf("LEVEL_RAW stored: raw %d", levelRaw);
     return;
   }
   if (!strncmp(msg, "NEEDLE_GAIN:", 12)) {

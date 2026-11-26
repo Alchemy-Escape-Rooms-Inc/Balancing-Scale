@@ -61,7 +61,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -82,7 +82,7 @@ DEFAULT_CONFIG = {
     "roi": [850, 1050, 1550, 1900],
     # parts of that box that are NOT the scale (x0, y0, x1, y1 inside the box): the table corner
     # at the lower left, where pouches wait their turn - a label lying there must not count
-    "ignore": [[0, 640, 240, 850]],
+    "ignore": [[0, 640, 240, 850], [0, 0, 360, 270]],   # table corner; shelf behind the coin pan (11-26: a pouch parked there was read as the spice on the scale)
     # label card size limits in picture pixels
     "card_min_area": 4000,
     "card_max_area": 26000,
