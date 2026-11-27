@@ -63,7 +63,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.3.3"
+VERSION = "1.4.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -108,6 +108,13 @@ DEFAULT_CONFIG = {
     "card_min": 0.30,
     # a guess made with at least this much likeness is trusted like a clear read later on
     "guess_support": 0.35,
+    # v1.4.0 (11-26 paid game: Yeast was credited on a 0.36 likeness, "closest of the 3 left").
+    # An UNCLEAR label only counts when it still looks a good deal like one spice that is left:
+    # at least guess_min, and guess_margin ahead of every other spice still left. Measured
+    # 11-27 on the five saved labels: a WRONG spice never scores above 0.26, a patch that is
+    # not a label at all never above 0.27 - so 0.45 is far outside "could be anything".
+    "guess_min": 0.45,
+    "guess_margin": 0.10,
     "decide_wait_s": 3.0,           # level but label unclear: keep looking this long, then deduce
     "pre_level_s": 4.0,             # label reads from this long before "level" also count
     "pan_clear_s": 2.0,             # no label seen this long = the pouch was taken off
@@ -571,11 +578,21 @@ class ScaleJudge:
             return
         if card_seen:
             guess = self._best_remaining(best)
+            top = best.get(guess, 0.0)
             if len(rem) == 1:
-                why = "label unclear, it is the only spice left"
+                self._credit(guess, False, best, "label unclear, it is the only spice left")
+                return
+            runner = max([best.get(s, 0.0) for s in rem if s != guess] or [0.0])
+            if top >= self.cfg["guess_min"] and top - runner >= self.cfg["guess_margin"]:
+                self._credit(guess, False, best,
+                             "label not perfectly clear but well ahead of the %d other spices left (likeness %.2f, next %.2f)"
+                             % (len(rem) - 1, top, runner))
             else:
-                why = "label unclear, closest of the %d spices left (likeness %.2f)" % (len(rem), best.get(guess, 0.0))
-            self._credit(guess, False, best, why)
+                # v1.4.0: a weak look-alike is NOT a spice. Nothing is credited; the pouch can
+                # be counted on a later level spell once its label reads properly.
+                self.emit("log", "scale level, label too unclear to name (best %s %.2f, next %.2f; needs %.2f and a lead of %.2f) "
+                                 "- NOT counted (%d spices left: %s)"
+                          % (guess, top, runner, self.cfg["guess_min"], self.cfg["guess_margin"], len(rem), ",".join(rem)))
         elif loaded and len(rem) == 1:
             self._credit(rem[0], False, best, "no label in view, scale loaded and level, only spice left")
         elif loaded:
@@ -822,6 +839,8 @@ def selftest():
     clearV = {"Vanilla": 0.8, "Cloves": 0.2, "Yeast": 0.1, "Molasses": 0.15, "SugarCane": 0.1}
     clearC = {"Cloves": 0.8, "Vanilla": 0.2}
     fuzzyY = {"Yeast": 0.38, "Cloves": 0.3, "Vanilla": 0.36, "Molasses": 0.2, "SugarCane": 0.2}
+    # not "clear" (Vanilla is within 0.10) but well ahead of every spice that is still left
+    strongY = {"Yeast": 0.47, "Cloves": 0.3, "Vanilla": 0.44, "Molasses": 0.2, "SugarCane": 0.2}
     none = (3, False, {})
 
     # 1 clear label + level = credit, once
@@ -834,13 +853,19 @@ def selftest():
     # 3 empty scale hanging level = nothing
     j, cr, _ = play([("level", True), ("see", (5, False, {}, False))])
     assert cr == [], cr
-    # 4 unclear label: never a spice already played, closest of the rest
+    # 4 unclear label but well ahead of the spices left: never a spice already played
     j, cr, _ = play([("level", True), ("see", (1, True, clearV)), ("level", False), ("see", none),
-                     ("level", True), ("see", (4, True, fuzzyY))])
-    assert cr == ["Vanilla", "Yeast"], cr           # Vanilla (0.36) is out: already played
+                     ("level", True), ("see", (4, True, strongY))])
+    assert cr == ["Vanilla", "Yeast"], cr           # Vanilla (0.44) is out: already played
+    # 4b the same with a WEAK look-alike (0.38): nothing more is credited
+    j, cr, out = play([("level", True), ("see", (1, True, clearV)), ("level", False), ("see", none),
+                       ("level", True), ("see", (4, True, fuzzyY))])
+    assert cr == ["Vanilla"], cr
+    assert any(k == "log" and "NOT counted" in v for k, v in out), out
+    strong2 = {"Yeast": 0.47, "Cloves": 0.3, "Vanilla": 0.3, "Molasses": 0.2, "SugarCane": 0.2}
     # 5 unclear label, same pouch bumped off level and back = not counted twice
-    j, cr, _ = play([("level", True), ("see", (4, True, fuzzyY)), ("level", False), ("see", (1, True, fuzzyY)),
-                     ("level", True), ("see", (4, True, fuzzyY))])
+    j, cr, _ = play([("level", True), ("see", (4, True, strong2)), ("level", False), ("see", (1, True, strong2)),
+                     ("level", True), ("see", (4, True, strong2))])
     assert len(cr) == 1, cr
     # 6 last spice left, label hidden, scale loaded = that spice
     steps = []
@@ -849,12 +874,27 @@ def selftest():
     steps += [("level", True), ("see", (4, False, {}, True))]
     j, cr, out = play(steps)
     assert cr[-1] == "SugarCane" and ("solved", None) in out, cr
-    # 7 weak guess later contradicted by a clear read: the guess moves, both count
+    # 7 a label-shaped patch that looks like nothing (0.05) is never a spice; a clear read after it counts
     blind = {"Cloves": 0.05, "Yeast": 0.04}
     j, cr, _ = play([("level", True), ("see", (4, True, blind)), ("level", False), ("see", none),
                      ("level", True), ("see", (1, True, clearC))])
-    assert len(j.credited) == 2 and j.credited["Cloves"]["sure"], j.credited
-    print("selftest OK (7 cases)")
+    assert cr == ["Cloves"] and j.credited["Cloves"]["sure"], (cr, j.credited)
+    # 8 the 11-26 game: Vanilla + SugarCane played, then an unclear label whose best match is Yeast 0.36
+    game = {"Yeast": 0.36, "Molasses": 0.30, "Cloves": 0.28, "Vanilla": 0.2, "SugarCane": 0.2}
+    j, cr, out = play([("level", True), ("see", (1, True, clearV)), ("level", False), ("see", none),
+                       ("level", True), ("see", (1, True, {"SugarCane": 0.8})), ("level", False), ("see", none),
+                       ("level", True), ("see", (5, True, game))])
+    assert cr == ["Vanilla", "SugarCane"], cr       # Yeast is NOT credited on 0.36
+    assert not any(k == "count" and v == 3 for k, v in out), out
+    # 9 strong enough but two spices left look alike (lead under 0.10) = not counted
+    twins = {"Yeast": 0.50, "Cloves": 0.46}
+    j, cr, _ = play([("level", True), ("see", (5, True, twins))])
+    assert cr == [], cr
+    # 10 an earlier strong guess, the same spice then read clearly = still one credit
+    j, cr, _ = play([("level", True), ("see", (4, True, strong2)), ("level", False), ("see", none),
+                     ("level", True), ("see", (1, True, {"Yeast": 0.8}))])
+    assert cr == ["Yeast"], cr
+    print("selftest OK (11 cases)")
 
 
 def main():
