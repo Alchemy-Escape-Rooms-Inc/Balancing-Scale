@@ -48,6 +48,20 @@ USAGE
 
 Camera password: env REOLINK_PASSWORD, or a one-line file .camera_password
 next to this script (git-ignored).
+
+TWO CAMERAS (v1.5.0)
+  "reolink"  the room camera 10.1.10.45 (what the puzzle has used since 11-26)
+  "board"    the small camera on the back of the scale's motor housing
+             (Code/ScaleCamBoard, http://10.1.10.195/jpg, no password)
+  Which one the puzzle uses is "camera_source" in the settings ("reolink" until the board is
+  mounted, aimed and has learned the labels). Each camera has its OWN saved labels, its own
+  empty photo and its own picture boxes, because they see the scale from different places:
+  labels/ + empty_level_ref.png for the room camera, labels_board/ + empty_level_ref_board.png
+  for the board. Every tool takes --source, so the board can be taught while the puzzle keeps
+  running on the room camera:
+      python scale_cam.py --source board --once --debug
+      python scale_cam.py --source board --learn Yeast
+      python scale_cam.py --source board --learn-empty
 """
 import argparse
 import glob
@@ -63,7 +77,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -74,6 +88,9 @@ HEARTBEAT_S = 15.0
 STATUS_REASSERT_S = 60.0
 
 DEFAULT_CONFIG = {
+    # which camera the puzzle looks through: "reolink" (room camera) or "board" (camera on the scale)
+    "camera_source": "reolink",
+    "board_url": "http://10.1.10.195/jpg",
     "camera_ip": "10.1.10.45",
     "camera_user": "admin",
     "mqtt_host": "10.1.10.115",
@@ -127,7 +144,44 @@ DEFAULT_CONFIG = {
 # --------------------------------------------------------------------------
 # config / camera
 # --------------------------------------------------------------------------
+# Settings that are different when looking through the camera on the scale (2048x1536 picture,
+# much closer to the pan). NOT YET MEASURED: these are starting values from the bench. Once the
+# board is mounted, set roi / pan_boxes / card sizes from a "--source board --once --debug" photo.
+BOARD_CONFIG = {
+    "roi": [0, 0, 2048, 1536],      # the whole picture until the real view is known
+    "ignore": [],
+    "pan_boxes": [],                # none yet = "is the scale empty" is not judged (no EMPTY message)
+    "card_min_area": 8000,          # the card is closer, so it is bigger in the picture
+    "card_max_area": 400000,
+    "interval": 0.3,                # the board gives a picture in under 1 s; no need to hammer it
+}
+
+
+def use_source(cfg, source=None):
+    """Point the settings, the saved labels and the empty photo at one camera."""
+    global LABEL_DIR, EMPTY_REF_PATH
+    if source:
+        cfg["camera_source"] = source
+    if cfg["camera_source"] not in ("reolink", "board"):
+        sys.exit("camera_source must be 'reolink' or 'board', not %r" % cfg["camera_source"])
+    if cfg["camera_source"] == "board":
+        for k, v in BOARD_CONFIG.items():
+            cfg[k] = cfg.get("board", {}).get(k, v)
+        LABEL_DIR = os.path.join(HERE, "labels_board")
+        EMPTY_REF_PATH = os.path.join(HERE, "empty_level_ref_board.png")
+    else:
+        LABEL_DIR = os.path.join(HERE, "labels")
+        EMPTY_REF_PATH = os.path.join(HERE, "empty_level_ref.png")
+    return cfg
+
+
+def camera_name(cfg):
+    return "board %s" % cfg["board_url"] if cfg["camera_source"] == "board" else "room camera %s" % cfg["camera_ip"]
+
+
 def load_config():
+    """Settings = the defaults above, changed by scale_cam_config.json when that file exists.
+    Board-only values go in that file under "board": {"roi": [...], "pan_boxes": [...], ...}."""
     cfg = dict(DEFAULT_CONFIG)
     if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -231,9 +285,38 @@ class FrameGrabber:
         return None
 
 
+class BoardGrabber(FrameGrabber):
+    """The camera on the scale (Code/ScaleCamBoard): one plain web address gives one fresh picture.
+    No login, no password. Everything else (the loop, 'latest') is the same as the room camera."""
+
+    def __init__(self, cfg, background=True):
+        self.url = cfg["board_url"]
+        self.token = None
+        self.frame = None
+        self.stamp = 0.0
+        self.lock = threading.Lock()
+        self.running = True
+        if background:
+            threading.Thread(target=self._loop, daemon=True).start()
+
+    def _login(self):
+        pass
+
+    def logout(self):
+        pass
+
+    def snap(self):
+        data = urllib.request.urlopen("%s?t=%d" % (self.url, int(time.time() * 1000)), timeout=8).read()
+        return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+
+
+def make_grabber(cfg, background=True):
+    return (BoardGrabber if cfg["camera_source"] == "board" else FrameGrabber)(cfg, background=background)
+
+
 def grab_settled(cfg):
     """One clean picture for the tools (--learn, --once ...)."""
-    g = FrameGrabber(cfg, background=False)
+    g = make_grabber(cfg, background=False)
     frame = None
     for _ in range(3):
         try:
@@ -668,9 +751,9 @@ def run_forever(cfg):
             solve["sent_at"], solve["confirmed"] = time.time(), False
 
     judge = ScaleJudge(cfg, emit)
-    g = FrameGrabber(cfg)
+    g = make_grabber(cfg)
     missing = [s for s in cfg["spices"] if s not in book.learned()]
-    print("ScaleCam v%s watching the scale (camera %s)" % (VERSION, cfg["camera_ip"]), flush=True)
+    print("ScaleCam v%s watching the scale (%s)" % (VERSION, camera_name(cfg)), flush=True)
     seen_hist = deque(maxlen=3)
     seen_pub = None
     empty_hist = deque(maxlen=2)
@@ -739,7 +822,8 @@ def run_forever(cfg):
         if now - hb >= HEARTBEAT_S:
             hb = now
             mq.pub("vision/heartbeat", json.dumps({
-                "camera": "ok" if cam_ok else "no_frame", "sees": seen_pub, "level": judge.level,
+                "camera": "ok" if cam_ok else "no_frame", "source": cfg["camera_source"],
+                "sees": seen_pub, "level": judge.level,
                 "credited": list(judge.credited), "guessed": [s for s, e in judge.credited.items() if not e["sure"]],
                 "count": len(judge.credited), "solved": judge.solved,
                 "labels_saved": book.learned(), "v": VERSION}))
@@ -908,8 +992,10 @@ def main():
     ap.add_argument("--debug", action="store_true", help="with --once: save scale_debug.jpg")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--test-root", help="use this MQTT root instead of MermaidsTale/BalancingScale/ (bench test)")
+    ap.add_argument("--source", choices=["reolink", "board"],
+                    help="which camera to look through (default: camera_source in the settings)")
     a = ap.parse_args()
-    cfg = load_config()
+    cfg = use_source(load_config(), a.source)
     if a.test_root:
         cfg["root"] = a.test_root.rstrip("/") + "/"
     if a.selftest:
