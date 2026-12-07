@@ -63,7 +63,7 @@ import urllib.request
 import cv2
 import numpy as np
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "scale_cam_config.json")
 LABEL_DIR = os.path.join(HERE, "labels")
@@ -81,10 +81,12 @@ DEFAULT_CONFIG = {
     # the five spices, spelled exactly as the MQTT topic names
     "spices": ["Yeast", "SugarCane", "Vanilla", "Molasses", "Cloves"],
     # part of the 2560x1920 picture that holds both pans through their whole swing: x0, y0, x1, y1
-    "roi": [850, 1050, 1550, 1900],
+    # 12-07: re-aimed. The camera view moved since 11-26 (scale now sits lower right in the picture and
+    # the loaded pan was cut by the old box [850, 1050, 1550, 1900], so no label was ever "in view").
+    "roi": [1200, 1150, 1750, 1920],
     # parts of that box that are NOT the scale (x0, y0, x1, y1 inside the box): the table corner
     # at the lower left, where pouches wait their turn - a label lying there must not count
-    "ignore": [[0, 640, 240, 850], [0, 0, 360, 270]],   # table corner; shelf behind the coin pan (11-26: a pouch parked there was read as the spice on the scale)
+    "ignore": [[0, 550, 185, 770], [440, 190, 550, 370]],   # 12-07 view: coin box at the lower left; white strip on the wall behind the spice pan
     # where the two pans sit when the scale is EMPTY (x0, y0, x1, y1 inside the box): coin pan,
     # spice pan. Only these are compared with the empty photo to say "nothing on the scale",
     # so pouches parked on the shelf or the table do not count as "on the scale".
