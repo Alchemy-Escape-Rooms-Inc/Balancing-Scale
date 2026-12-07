@@ -1,1 +1,5 @@
 Code/BalancingScale/build/
+
+# Wi-Fi password files stay off GitHub
+wifi_secrets.h
+Code/ScaleCamBoard/build/
